@@ -1,10 +1,12 @@
 
-name: Build DeS Abyssal
+name: Build DeS Sea Plugin
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
@@ -14,54 +16,56 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - name: Verify source ZIP exists
+        run: |
+          test -f des-sea-build-no-resourcepack.zip || {
+            echo "ERROR: des-sea-build-no-resourcepack.zip not found in repository root!"
+            exit 1
+          }
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
 
-      - name: Extract ZIP
+      - name: Extract DeS Sea source
         run: |
-          unzip -q DeS_Abyssal_Ready_To_Install.zip -d extracted
+          mkdir -p source
+          unzip -q des-sea-build-no-resourcepack.zip -d source
 
-      - name: Find Plugin Project
+      - name: Verify Gradle project
         run: |
-          PROJECT_DIR="$(find extracted -type f \( -name build.gradle -o -name build.gradle.kts \) -printf '%h\n' | while read dir; do
-            if [ -d "$dir/src/main" ]; then
-              echo "$dir"
-              break
-            fi
-          done)"
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Plugin Gradle project not found!"
-            find extracted -maxdepth 5 -type f
+          test -f source/des-sea/build.gradle.kts || {
+            echo "ERROR: Gradle project not found inside ZIP!"
+            find source -maxdepth 4 -type f
             exit 1
-          fi
+          }
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
-
-      - name: Build Plugin
+      - name: Build plugin
         run: |
-          cd "$PROJECT_DIR"
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew build --no-daemon
-          else
-            gradle build --no-daemon
-          fi
+          gradle -p source/des-sea clean build --no-daemon --stacktrace
 
-      - name: Upload JAR
+      - name: Verify JAR
+        run: |
+          find source/des-sea/build/libs -maxdepth 1 -name "*.jar" -type f
+          test -n "$(find source/des-sea/build/libs -maxdepth 1 -name '*.jar' -type f)" || {
+            echo "ERROR: No JAR was generated!"
+            exit 1
+          }
+
+      - name: Upload DeS Sea JAR
         uses: actions/upload-artifact@v4
         with:
-          name: DeS-Abyssal-JAR
-          path: extracted/**/build/libs/*.jar
+          name: DeS-Sea-Plugin
+          path: source/des-sea/build/libs/*.jar
           if-no-files-found: error
           
